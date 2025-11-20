@@ -9,6 +9,8 @@
     "start": "npm run dev"
   },
   "dependencies": {
+    "@amap/amap-jsapi-loader": "^1.0.1",
+    "react-amap": "^1.2.8",
     "umi": "^4.4.4"
   },
   "devDependencies": {
