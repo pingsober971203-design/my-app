@@ -1,13 +1,11 @@
 import React, { Component } from 'react';
-import { message, Anchor } from 'antd';
-import { request } from 'umi';
+import { message } from 'antd';
 import styles from "../index.less";
 import { initMapLoader } from '../../../utils/mapConfig'
-import { data } from '../../../const/points_staffLive';
 import star from '../../../assets/star.png'
 import placeholderRed from '../../../assets/placeholderRed.png'
 import placeholderBlue from '../../../assets/placeholderBlue.png'
-import { getDistanceFromTwoPoint } from '../../../utils/func'
+import { getDistanceFromTwoPoint, adjustPosition, maskName } from '../../../utils/func'
 
 class AdvancedMap extends Component {
 
@@ -18,18 +16,17 @@ class AdvancedMap extends Component {
   map = null  // 初始化地图
   layer = null // 初始化图层
   infoWindow = null // 
-  pointsOfStaffLive = [] // 人员分布点位
   centerPoint = 'softDpt' // 中心点，默认是'softDpt'，分行是 'provinceBranch'
 
   // 为每个节点添加到指定点（分行/软开）的距离
-  addDistanceProps = (pointArr, specifiedLocations) => {
+  adjustPoints = (pointArr, specifiedLocations) => {
+    let map = {}
     pointArr.map(item => {
       Object.entries(specifiedLocations).forEach(([locationName, endLocation]) => {
         item[locationName] = getDistanceFromTwoPoint(item.position, endLocation)
       })
-    })
-    this.setState({
-      pointsOfStaffLive: pointArr
+      item.position = adjustPosition(item.position, map)
+      item.name = maskName(item.name)
     })
   }
 
@@ -43,14 +40,6 @@ class AdvancedMap extends Component {
     }
   }
 
-  componentDidMount() {
-    this.initMap(this.props.centerLocation, this.props.filterRange)
-    // 为每个点增加两个距离属性，在使用接口后，记得把它放在请求数据的setState的第二个参数里
-    this.addDistanceProps(data.processed_data, {
-      'softDpt': [114.403287, 30.474296], // 软开
-      'provinceBranch': [114.2811, 30.601991], // 分行
-    })
-  }
 
   getLocation = (centerLocation) => {
     if (centerLocation === 'isSoftDpt') {
@@ -61,33 +50,25 @@ class AdvancedMap extends Component {
   }
 
   componentDidUpdate(preProps) {
-    const { centerLocation, filterRange } = this.props
+    const { centerLocation, filterRange, pointList } = this.props
     const location = this.props.centerLocation === 'isSoftDpt' ? '软件园C5' : '交通银行湖北省分行'
+    // 因为在父子组件关系中，子组件会先didMount，所以只能在子组件的DidUpdate里补充进行初始化，这里才实际进行了初始化
+    if (preProps.pointList !== pointList) {
+      this.adjustPoints(pointList, {
+        'softDpt': [114.403287, 30.474296], // 软开
+        'provinceBranch': [114.2811, 30.601991], // 分行
+      })
 
+      this.initMap(pointList, centerLocation, filterRange)
+    }
     if (preProps.centerLocation !== centerLocation || preProps.filterRange !== filterRange) {
       message.success(`地图已更新,当前中心点位于：${location}`)
-      this.initMap(centerLocation, filterRange)
+      this.initMap(pointList, centerLocation, filterRange)
     }
 
   }
 
-  // 页面加载或者上传成功后，获取点位数据
-  fetchPoints = async () => {
-    try {
-      const response = await request('/api/upload')
-      if (response && response.success) {
-        this.setState({
-          pointsOfStaffLive: response.data || []
-        })
-      }
-    } catch (error) {
-      console.log(error);
-    }
-  }
-
-  initMap = (centerLocation, filterRange) => {
-    console.log('初始化了地图');
-
+  initMap = (pointList, centerLocation, filterRange) => {
     const position = this.getLocation(centerLocation)
 
     let { lng, lat } = position
@@ -100,14 +81,14 @@ class AdvancedMap extends Component {
         center: [lng, lat], // 中心位置地址
         features: ['bg', 'road']
       })
-      this.createLayers(filterRange);
+      this.createLayers(filterRange, pointList);
     }).catch(e => {
       console.log(e);
     })
   }
 
   // 使用 layer的方式创建海量点标记和标签
-  createLayers = (filterRange) => {
+  createLayers = (filterRange, pointList) => {
     // 创建 AMap.LabelsLayer 图层
     this.layer = new AMap.LabelsLayer({
       zooms: [2, 20],
@@ -124,7 +105,7 @@ class AdvancedMap extends Component {
       closeWhenClickMap: false,  // 点击地图时不关闭
       autoMove: true  // 自动调整位置
     })
-    this.createMarker(filterRange)
+    this.createMarker(filterRange, pointList)
   }
 
   textStyle = {
@@ -138,12 +119,12 @@ class AdvancedMap extends Component {
     // padding: '2, 5',
   };
   // 创建标记点
-  createMarker = (filterRange) => {
+  createMarker = (filterRange, pointList) => {
     // 依次处理交行和招行的数据点, 并添加进layer
     // 注意，不同类型的maker即使zIndex一样，也会相互覆盖。
     let markers = []
 
-    const res = this.filterPoints(this.state.pointsOfStaffLive, filterRange)
+    const res = this.filterPoints(pointList, filterRange)
 
     res.map(item => {
       // data.processed_data.map(item => {

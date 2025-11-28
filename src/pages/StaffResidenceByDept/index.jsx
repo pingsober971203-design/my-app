@@ -1,17 +1,18 @@
 import React, { Component } from 'react';
-import { Col, Button, Row, Slider, Segmented, Space, Checkbox, Upload } from 'antd';
+import { Col, Button, Row, Slider, Segmented, Space, Checkbox, Upload, message } from 'antd';
 import AdvancedMap from './components/map';
 import { HomeOutlined, InsertRowBelowOutlined, UploadOutlined } from '@ant-design/icons';
+import { uploadAndParseFile, queryDptLiveInfo } from '../../services/api';
 
 class Index extends Component {
   constructor(props) {
     super(props);
     this.state = {
-      addressName: '',
       centerLocation: 'isSoftDpt', // 软开：isSoftDpt, 分行：isProvinceBranch
       range: [0, 50], // 展示的距离范围
       filterRange: [0, 50], // 传递给地图子组件的下 
-      isfilterFarDistance: false
+      isfilterFarDistance: false, // 是否查看居住距离远的同事
+      loading: false // 上传文件时的 loading 状态
     }
   }
 
@@ -19,6 +20,24 @@ class Index extends Component {
     this.setState({
       range: value
     })
+  }
+
+  componentDidMount() {
+    this.queryDptLiveInfo()
+  }
+
+  queryDptLiveInfo = async () => {
+    const res = await queryDptLiveInfo()
+    if (res && res.success) {
+      const newData = res.processed_data
+      // 1. 更新 State，触发 componentDidUpdate
+      this.setState({
+        pointList: newData,
+      });
+      message.success('查询成功');
+    } else {
+      message.error('获取地图数据源失败，请上传员工居住信息');
+    }
   }
 
   handleRangeChange = () => {
@@ -29,33 +48,50 @@ class Index extends Component {
 
   // 快捷筛选居住距离远的同事
   filterFarDistanceColleagues = () => {
+    const { isfilterFarDistance } = this.state
+    // 当前的操作是选中
+    if (!isfilterFarDistance) {
+      this.setState({
+        filterRange: [18, 50],
+        range: [18, 50],
+        isfilterFarDistance: true
+      })
+      // 当前的操作是取消选中
+    } else {
+      this.setState({
+        filterRange: [0, 50],
+        range: [0, 50],
+        isfilterFarDistance: false
+      })
+    }
+  }
+
+  // 改变地图中心点，并且重置选择项（距离，是否展示住得远员工）
+  handleCenterChange = (value) => {
     this.setState({
-      filterRange: [18, 100],
-      range: [18, 100],
-      isfilterFarDistance: !this.state.isfilterFarDistance
+      centerLocation: value,
+      filterRange: [0, 50],
+      isfilterFarDistance: false,
+      range: [0, 50]
     })
   }
 
   // --- 上传文件解析 ---
-
   handleUpload = async ({ file, onSuccess, onError }) => {
+
     this.setState({ loading: true });
     const formData = new FormData();
     formData.append('file', file);
-
     try {
       // 调用后端解析接口
-      const res = await uploadFileToParse(formData);
-
-      if (res && res.code === 200) {
-        const newData = res.data;
-
+      const res = await uploadAndParseFile(file);
+      if (res && res.success) {
+        const newData = res.processed_data
         // 1. 更新 State，触发 componentDidUpdate
         this.setState({
           pointList: newData,
           loading: false
         });
-
         // 2. 持久化存储（覆盖本地数据）
         localStorage.setItem('temp_map_data', JSON.stringify(newData));
 
@@ -73,7 +109,7 @@ class Index extends Component {
   };
 
   render() {
-    const { filterRange, centerLocation, range, isfilterFarDistance } = this.state;
+    const { filterRange, centerLocation, range, isfilterFarDistance, loading, pointList } = this.state;
     return (
       <div style={{ width: '100%', height: '500px' }}>
         <Row gutter={20} align="middle" style={{ marginBottom: 24, padding: '10px 0' }}>
@@ -87,9 +123,7 @@ class Index extends Component {
                   { value: 'isSoftDpt', icon: <InsertRowBelowOutlined />, label: '软开' },
                   { value: 'isProvinceBranch', icon: <HomeOutlined />, label: '分行' },
                 ]}
-                onChange={(value) => {
-                  this.setState({ centerLocation: value });
-                }}
+                onChange={this.handleCenterChange}
               />
             </Space>
           </Col>
@@ -114,7 +148,7 @@ class Index extends Component {
               />
               <Button
                 type="primary"
-                style={{ flex: 0.1,marginLeft: 20 }}
+                style={{ flex: 0.1, marginLeft: 20 }}
                 onClick={this.handleRangeChange}
               >
                 筛选
@@ -128,6 +162,7 @@ class Index extends Component {
               <span>仅展示居住距离远的员工：</span>
               <Checkbox
                 onChange={this.filterFarDistanceColleagues}
+                checked={isfilterFarDistance}
               />
             </Space>
           </Col>
@@ -137,7 +172,7 @@ class Index extends Component {
               showUploadList={false}
               accept=".json,.xlsx,.csv" // 根据你后端支持的格式写
             >
-              <Button icon={<UploadOutlined />}>上传员工居住信息</Button>
+              <Button icon={<UploadOutlined />} loading={loading}>上传员工居住信息</Button>
             </Upload>
           </Col>
         </Row>
@@ -146,6 +181,7 @@ class Index extends Component {
           centerLocation={centerLocation}
           filterRange={filterRange}
           isfilterFarDistance={isfilterFarDistance}
+          pointList={pointList}
         />
       </div>
     );
